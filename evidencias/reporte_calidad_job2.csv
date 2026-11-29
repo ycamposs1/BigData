@@ -1,2 +1,3 @@
 fuente,regla,descripcion,afectados,total,pct
 DIARIO,R8,días-estación sin promedio válido de PM2.5 (< 18 h),14585,30565,47.718
+GOLD,R11,días-estación con PM2.5 válido hoy y mañana (filas evaluables),15417,30565,50.44

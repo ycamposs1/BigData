@@ -47,6 +47,13 @@ NASA_FILL = -999.0            # valor centinela de la API (regla R6)
 # --- Periodo de estudio y reglas del negocio -----------------------------------
 FECHA_MIN = "2010-01-01 00:00:00"   # hora local de Lima
 FECHA_MAX = "2024-05-31 23:59:59"
-ECA_PM25_24H = 50.0                 # µg/m³, D.S. N.º 003-2017-MINAM
+ECA_PM25_24H = 50.0                 # µg/m³, D.S. N.º 003-2017-MINAM (referencia legal)
+UMBRAL_ALERTA_PM25 = 25.0           # µg/m³, inicio de la categoría "Mala" del INCA (R.M. N.º 181-2016-MINAM):
+                                    # alerta operativa para la obra (reforzar riego, reprogramar tareas con polvo)
 MIN_HORAS_VALIDAS = 18              # 75 % del día para aceptar un promedio diario (regla R8)
-ANIO_INICIO_PRUEBA = 2022           # partición temporal del modelo: entrenamiento < 2022 <= prueba
+
+# --- Partición temporal del modelo (por año, nunca aleatoria) --------------------
+ANIO_INICIO_MODELO = 2014           # antes de 2014 no hay PM2.5 diario válido
+ANIO_INICIO_VALIDACION = 2020       # entrenamiento: 2014-2019 | validación: 2020-2021 (hiperparámetros y corte)
+ANIO_INICIO_PRUEBA = 2022           # prueba: 2022-2024 (se reporta 2022 y 2023-2024 por separado)
+MODELOS = f"{DATALAKE_BASE}/modelos"   # modelos entrenados (capa de consumo)
