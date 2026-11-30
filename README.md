@@ -1,14 +1,27 @@
-# Riesgo de superación del ECA de PM2.5 por estación — Lima Metropolitana (SENAMHI)
+# Alerta de PM2.5 con 24 h de anticipación para obras de Cosapi — Lima Metropolitana
 
-Proyecto integrador de Big Data y Analítica de Datos (UPAO, 2026-20). Ruta on-premise:
-HDFS 3.3.6 + YARN + Spark 3.5.1 sobre Debian 12.
+Proyecto integrador de Big Data y Analítica de Datos (UPAO, 2026-20), Grupo 03. Empresa: **Cosapi S.A.**
+(área SSOMA). Datos: mediciones horarias de SENAMHI (dos publicaciones) y meteorología de NASA POWER.
+Ruta on-premise: HDFS 3.3.6 + YARN + Spark 3.5.1 (MLlib) sobre Debian 12.
+
+**Pregunta:** al cierre de cada día, ¿el PM2.5 medio de mañana superará 25 µg/m³ (INCA «Mala», alerta
+operativa) o 50 µg/m³ (ECA legal) en cada estación? Modelo definitivo: regresión logística (MLlib);
+alternativa descartada: Random Forest. Línea base: regla de persistencia («mañana igual que hoy»).
 
 ```
 Fuentes                     bronze (HDFS, solo lectura)     silver (Parquet)              gold (Parquet)
 A  SENAMHI datos abiertos ─┐                               ┌ calidad_aire_horaria
 B  SENAMHI repositorio ────┼─ ingesta_bronze.sh ─► job 1 ──┼ meteo_horaria       ─► job 2 ─► features_diarias
 C  NASA POWER (API) ───────┘   (+ manifiesto SHA-256)      └ aire_meteo_horaria             reporte_positivos
+                                                                                               │
+                                     notebooks 02 (MLlib) ─► /datalake/modelos ◄───────────────┤
+                                     notebook 03 (Spark SQL) ─► gold/consumo: hecho_alerta_diaria,
+                                                                dim_estacion, dim_fecha ─► tablero K1–K4
 ```
+
+Las corridas completas se hicieron con Spark en modo local (`local[*]`, 3 GB) sobre HDFS: con la
+configuración por defecto de YARN la VM de 7.8 GB se congeló (riesgo 4 del informe). El código no
+cambia entre modos; lo decide `spark-submit --master`.
 
 ## Estructura del repositorio
 
@@ -27,7 +40,11 @@ BigData/
 │   ├── 02_descargar_nasa_power.py
 │   ├── job1_silver.py        bronze -> silver: limpieza, reglas de calidad, unión
 │   └── job2_gold.py          silver -> gold: promedio diario, ECA, variables del modelo
-├── notebooks/                análisis exploratorio y modelo base
+├── notebooks/
+│   ├── 01_eda_verificaciones.ipynb       celda NASA, zona horaria y EDA (3.3, 4.1)
+│   ├── 02_modelos_lr_rf.ipynb            regresión logística y Random Forest (4.2, 4.3)
+│   ├── 03_capa_consumo.ipynb             modelo dimensional y tablero (4.4)
+│   └── 04_rendimiento_escalabilidad.ipynb optimización y escalabilidad (3.6, 3.7)
 ├── data/
 │   ├── originales/           archivos tal como se obtuvieron   (NO se suben a GitHub)
 │   ├── derivados/            conversiones de formato            (NO se suben a GitHub)
@@ -223,14 +240,18 @@ spark-submit --master yarn src/job1_silver.py
 spark-submit --master yarn src/job2_gold.py
 ```
 
-Si YARN da problemas, depura primero en modo local con `MASTER="local[*]" bash bin/run_pipeline.sh`;
-la corrida que va al informe debe ser la de YARN, porque es lo que muestra el diagrama de arquitectura.
+En una VM de 8 GB, corre en modo local (así se hizo la corrida del informe):
+
+```bash
+MASTER="local[*]" bash bin/run_pipeline.sh
+# o: spark-submit --master "local[*]" --driver-memory 3g src/job2_gold.py
+```
 
 | Paso | Qué hace |
 | --- | --- |
 | `ingesta_bronze.sh` | Calcula el SHA-256 de cada archivo, lo copia sin cambios a `/datalake/bronze/<carpeta>` y deja bronze en solo lectura. |
 | `job1_silver.py` | A y NASA pasan de UTC a hora local de Lima. Normaliza la clave de estación, aplica las reglas R0–R7 y R10, une aire y meteorología por estación + fecha_hora y escribe silver en Parquet particionado por año. |
-| `job2_gold.py` | Promedio diario de PM2.5 solo con 18 horas o más (R8), marca `supera_eca` (> 50 µg/m³), arma el objetivo `y_supera_eca_manana` y las variables del día, y genera el reporte de positivos y la línea base de persistencia. |
+| `job2_gold.py` (v2) | Promedio diario de PM2.5 solo con 18 horas o más (R8); marcas `supera_umbral` (> 25) y `supera_eca` (> 50); objetivos `pm25_media_manana` (continuo), `y_alerta_manana` y `y_supera_eca_manana`; rezagos y ventana de 7 días; reporte de positivos y línea base de persistencia para los dos umbrales (R11). |
 
 Nota técnica para la sección 3.8: en HDFS, el usuario que arrancó el NameNode es superusuario y no
 está sujeto a permisos. El `chmod a-w` de bronze protege contra otros usuarios, no contra él; en
@@ -249,13 +270,15 @@ ls evidencias/
 | `manifiesto_bronze.csv` | 3.1 (tamaños) y 3.2 (integridad) |
 | `reporte_calidad_job1.csv`, `reporte_calidad_job2.csv` | 3.4: columna «Registros afectados» de cada regla |
 | `reporte_positivos.csv` | 1.4 (días que superan el ECA) y 4.1 |
-| `linea_base_persistencia_prueba.csv` | 1.4, 4.2 y el ⟦Z⟧ del resumen ejecutivo |
-| `tiempos.csv` | 3.6 y 3.7 |
+| `linea_base_persistencia_prueba.csv` | 1.4 (políticas P0/P1/P2) y 4.2 |
+| `verificacion_*.csv`, `eda_correlacion_meteo.csv` | 3.3 y 4.1 (celda NASA, desfase A–B) |
+| `modelos/` (`resultados_prueba.csv`, `seleccion_validacion.csv`, `ablacion_meteorologia.csv`, `importancia_rf.csv`, `cortes.json`) | 4.2 y 4.3 |
+| `kpi_*.csv`, `kpis_definicion.csv`, `ejemplo_reporte_diario.csv` | 4.4 |
+| `tiempos_optimizacion*.csv`, `escalabilidad.csv` | 3.6 y 3.7 |
+| `figuras/` | figuras del informe (3.3, 3.6, 3.7, 4.1, 4.4) |
+| `tiempos.csv` | duración de los jobs |
 | `logs/corrida_*.log` | Anexo: evidencia de corrida completa (requisito de admisibilidad) |
 
-**Primera decisión con datos:** revisa en `linea_base_persistencia_prueba.csv` la columna
-`positivos_prueba`. Si hay muy pocos días positivos en 2022–2024, hay que ajustar la evaluación
-(ver riesgo 3 en la sección 0.3) antes de entrenar el modelo.
 
 ## 8. Subir muestras de datos reales al repositorio
 
@@ -272,13 +295,20 @@ done
 git add data/muestras evidencias && git commit -m "Muestras y evidencias de la primera corrida" && git push
 ```
 
-## 9. Pendiente para el hito de la Semana 7
+## 9. Análisis, modelos y capa de consumo (notebooks)
 
-1. Lector de la fuente B (`leer_b`), a partir de `evidencias/estructura_excel.txt`.
-2. `notebooks/01_eda.ipynb`: al menos tres gráficos sobre gold, cada uno respondiendo una pregunta.
-3. `notebooks/02_modelo_base.ipynb`: regresión logística en MLlib con partición temporal
-   (entrenamiento < 2022), evaluada con PR-AUC, recall y F1 de la clase positiva, contra la persistencia.
-4. Optimización medida (3.6) y prueba de escalabilidad ×10 y ×100 (3.7).
+Con HDFS encendido y después de correr el pipeline, abre JupyterLab desde la raíz del proyecto con el
+entorno activado (`jupyter lab --ip=0.0.0.0 --port=8888 --no-browser`) y ejecuta cada notebook con
+*Kernel → Restart Kernel and Run All Cells*, cerrando el kernel anterior antes de abrir el siguiente:
+
+1. `02_modelos_lr_rf.ipynb`: partición 2014–2019 / 2020–2021 / 2022–2024, pesos de clase, PR-AUC,
+   corte elegido en validación, comparación con P0/P1/P2, ablación de la meteorología. Guarda los
+   modelos en `/datalake/modelos`.
+2. `01_eda_verificaciones.ipynb`: celda de NASA POWER, barrido de desfase A–B, ciclo diario y EDA.
+3. `04_rendimiento_escalabilidad.ipynb`: cuatro optimizaciones medidas y réplicas ×1, ×10, ×100.
+4. `03_capa_consumo.ipynb`: `gold/consumo` (hecho + dimensiones), indicadores K1–K4 con Spark SQL.
+
+Requisitos extra de los notebooks: `findspark`, `matplotlib` y `scipy` en el entorno.
 
 Para usar Spark desde un notebook:
 
