@@ -1,0 +1,5 @@
+indicador,formula,frecuencia,responsable,decision
+K1 % de días críticos avisados con 24 h,días con alerta y PM2.5 de mañana > 25 / días con PM2.5 de mañana > 25,mensual,Gerencia corporativa de SSOMA,"si baja de 60 %, bajar el corte de probabilidad o reentrenar"
+K2 % de alertas confirmadas,días con alerta y PM2.5 de mañana > 25 / días con alerta,mensual,Gerencia corporativa de SSOMA,"si baja de 33 %, subir el corte para no gastar en refuerzos innecesarios"
+K3 Días con alerta por obra,suma de alertas emitidas para la estación de la obra en el mes,diaria (reporte) y mensual (resumen),Jefe de SSOMA de la obra,"programar cisternas de riego, reprogramar tareas con polvo y exigir EPP respiratorio"
+K4 Días sobre el ECA por estación,días con PM2.5 medio > 50 µg/m³ por estación,mensual,Gerencia corporativa de SSOMA (cumplimiento ISO 14001),priorizar las obras en zonas con más días sobre el límite legal
