@@ -1,0 +1,9 @@
+tecnica,variante,mediana_s,corridas_s
+Formato columnar + poda de particiones,antes: CSV sin particionar,3.05,"[3.61, 2.25, 3.05]"
+Formato columnar + poda de particiones,después: Parquet particionado por año,0.73,"[0.88, 0.71, 0.73]"
+Caché del DataFrame diario,antes: sin caché,10.64,"[10.64, 10.97, 9.78]"
+Caché del DataFrame diario,después: persist(),13.82,"[13.82, 20.57, 12.6]"
+Particiones de shuffle,antes: 200 (por defecto),2.19,"[2.19, 2.49, 1.96]"
+Particiones de shuffle,después: 8 (2 × núcleos),0.93,"[0.93, 0.95, 0.91]"
+Difusión de tabla pequeña,antes: sort-merge join,1.62,"[2.29, 1.62, 1.22]"
+Difusión de tabla pequeña,después: broadcast join,0.56,"[0.9, 0.56, 0.52]"

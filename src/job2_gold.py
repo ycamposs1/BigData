@@ -40,13 +40,10 @@ def traer_dia(diario, columnas, desfase, sufijo):
                          *[F.col(c).alias(f"{c}_{sufijo}") for c in columnas])
 
 
-def main():
-    spark = crear_spark("job2_silver_a_gold")
-    rep = ReporteCalidad("job2")
-    with cronometro("job2_gold"):
-        h = spark.read.parquet(f"{C.SILVER}/aire_meteo_horaria")
-
-        diario = (h.withColumn("fecha", F.to_date("fecha_hora"))
+def construir_diario(h):
+    """Horario (silver) -> una fila por estación y día con promedios válidos (R8) y marcas de umbral.
+    Es una función aparte para que la prueba de escalabilidad (3.7) ejecute exactamente este código."""
+    return (h.withColumn("fecha", F.to_date("fecha_hora"))
                    .groupBy("estacion", "fecha")
                    .agg(F.count("pm2_5").alias("horas_pm25"), F.avg("pm2_5").alias("_pm25"),
                         F.max("pm2_5").alias("pm25_max_horaria"),
@@ -64,33 +61,44 @@ def main():
                            "t2m_media", "t2m_max", "t2m_min", "rh2m_media", "ws10m_media",
                            "precip_dia_mm", "ps_media")
                    .withColumn("supera_eca", marca("pm25_media_24h", C.ECA_PM25_24H))
-                   .withColumn("supera_umbral", marca("pm25_media_24h", C.UMBRAL_ALERTA_PM25))
-                   .persist())
+                   .withColumn("supera_umbral", marca("pm25_media_24h", C.UMBRAL_ALERTA_PM25)))
+
+
+def construir_features(diario):
+    """Variables: todo lo que se conoce al cierre del día D. El objetivo es el día D+1."""
+    dias = F.datediff(F.col("fecha"), F.lit("1970-01-01"))
+    movil7 = Window.partitionBy("estacion").orderBy(dias).rangeBetween(-6, 0)   # D-6 .. D, por fecha
+    return (diario
+        .join(traer_dia(diario, ["pm25_media_24h", "supera_eca", "supera_umbral"], +1, "manana"),
+              ["estacion", "fecha"], "left")
+        .join(traer_dia(diario, ["pm25_media_24h", "supera_eca"], -1, "ayer"), ["estacion", "fecha"], "left")
+        .join(traer_dia(diario, ["pm25_media_24h"], -2, "anteayer"), ["estacion", "fecha"], "left")
+        .withColumn("pm25_media_7d", F.avg("pm25_media_24h").over(movil7))
+        .withColumn("pm25_std_7d", F.stddev("pm25_media_24h").over(movil7))
+        .withColumn("dias_validos_7d", F.count("pm25_media_24h").over(movil7))
+        .withColumn("pm25_cambio_1d", F.col("pm25_media_24h") - F.col("pm25_media_24h_ayer"))
+        .withColumn("amplitud_termica", F.col("t2m_max") - F.col("t2m_min"))
+        .withColumn("mes", F.month("fecha"))
+        .withColumn("dia_semana", F.dayofweek("fecha"))          # 1 = domingo
+        .withColumn("anio", F.year("fecha"))
+        .withColumnRenamed("pm25_media_24h_manana", "pm25_media_manana")
+        .withColumnRenamed("supera_eca_manana", "y_supera_eca_manana")
+        .withColumnRenamed("supera_umbral_manana", "y_alerta_manana"))
+
+
+def main():
+    spark = crear_spark("job2_silver_a_gold")
+    rep = ReporteCalidad("job2")
+    with cronometro("job2_gold"):
+        h = spark.read.parquet(f"{C.SILVER}/aire_meteo_horaria")
+        diario = construir_diario(h).persist()
 
         r = diario.agg(F.count("*").alias("dias"),
                        F.sum(F.col("pm25_media_24h").isNull().cast("int")).alias("sin_media")).first()
         rep.agregar("DIARIO", "R8", f"días-estación sin promedio válido de PM2.5 (< {C.MIN_HORAS_VALIDAS} h)",
                     r["sin_media"], r["dias"])
 
-        # Variables: todo lo que se conoce al cierre del día D. El objetivo es el día D+1.
-        dias = F.datediff(F.col("fecha"), F.lit("1970-01-01"))
-        movil7 = Window.partitionBy("estacion").orderBy(dias).rangeBetween(-6, 0)   # D-6 .. D, por fecha
-        features = (diario
-            .join(traer_dia(diario, ["pm25_media_24h", "supera_eca", "supera_umbral"], +1, "manana"),
-                  ["estacion", "fecha"], "left")
-            .join(traer_dia(diario, ["pm25_media_24h", "supera_eca"], -1, "ayer"), ["estacion", "fecha"], "left")
-            .join(traer_dia(diario, ["pm25_media_24h"], -2, "anteayer"), ["estacion", "fecha"], "left")
-            .withColumn("pm25_media_7d", F.avg("pm25_media_24h").over(movil7))
-            .withColumn("pm25_std_7d", F.stddev("pm25_media_24h").over(movil7))
-            .withColumn("dias_validos_7d", F.count("pm25_media_24h").over(movil7))
-            .withColumn("pm25_cambio_1d", F.col("pm25_media_24h") - F.col("pm25_media_24h_ayer"))
-            .withColumn("amplitud_termica", F.col("t2m_max") - F.col("t2m_min"))
-            .withColumn("mes", F.month("fecha"))
-            .withColumn("dia_semana", F.dayofweek("fecha"))          # 1 = domingo
-            .withColumn("anio", F.year("fecha"))
-            .withColumnRenamed("pm25_media_24h_manana", "pm25_media_manana")
-            .withColumnRenamed("supera_eca_manana", "y_supera_eca_manana")
-            .withColumnRenamed("supera_umbral_manana", "y_alerta_manana"))
+        features = construir_features(diario)
         escribir_parquet(features, f"{C.GOLD}/features_diarias", ["estacion", "fecha"])
 
         # Reporte de positivos con los dos umbrales: ¿cuántos días hay para entrenar y probar?

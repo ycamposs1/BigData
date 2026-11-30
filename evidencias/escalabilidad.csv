@@ -1,0 +1,4 @@
+factor,filas_entrada,filas_salida,segundos,filas_por_segundo,pico_memoria_jvm_mb,salida_hdfs_mb,estado,tiempo_relativo
+1,733518,30565.0,14.8,49562,2319.0,1.7,ok,1.0
+10,7335180,305650.0,96.2,76249,2560.0,4.6,ok,6.5
+100,73351800,,186.4,393518,,,falló: Py4JError,12.59

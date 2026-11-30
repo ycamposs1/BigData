@@ -1,0 +1,5 @@
+tecnica,antes,después,mejora_%
+Caché del DataFrame diario,10.64,13.82,-29.9
+Difusión de tabla pequeña,1.62,0.56,65.4
+Formato columnar + poda de particiones,3.05,0.73,76.1
+Particiones de shuffle,2.19,0.93,57.5
