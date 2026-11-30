@@ -1,0 +1,13 @@
+grupo,variable,spearman
+Lima (7 estaciones),PM2.5 de hoy (referencia),0.8178131360579795
+Lima (7 estaciones),Humedad relativa,-0.27785297451732266
+Lima (7 estaciones),Temperatura,-0.28067753739411316
+Lima (7 estaciones),Amplitud térmica,0.1808645552240744
+Lima (7 estaciones),Viento,0.06539082257965496
+Lima (7 estaciones),Precipitación,-0.1780907064425574
+San Borja,PM2.5 de hoy (referencia),0.6918027392877123
+San Borja,Humedad relativa,-0.3685577993128155
+San Borja,Temperatura,-0.36776159323943086
+San Borja,Amplitud térmica,0.2704355889568093
+San Borja,Viento,0.15158030770003114
+San Borja,Precipitación,-0.2474913809822274
